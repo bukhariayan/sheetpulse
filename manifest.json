@@ -8,7 +8,9 @@
         "scripting"
     ],
     "host_permissions": [
-        "https://docs.google.com/spreadsheets/*"
+        "https://docs.google.com/spreadsheets/*",
+        "http://localhost:3000/*",
+        "https://YOUR_BACKEND_DOMAIN_HERE/*"
     ],
     "action": {
         "default_popup": "popup.html"

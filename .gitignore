@@ -1,0 +1,14 @@
+# SheetPulse extension configuration
+# `config.js` carries the real API key that ships inside every install of
+# the extension. NEVER commit it. The `config.example.js` template is
+# committed so operators know the schema.
+config.js
+
+# Common ignores
+*.log
+.DS_Store
+
+# Editor / IDE junk
+.idea/
+.vscode/   # already in repo, kept here so future contributors know to opt-in
+*.swp
