@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {
+      width: 280px;
+      padding: 15px;
+      font-family: Arial, sans-serif;
+      background-color: #1e1e1e;
+      color: #ffffff;
+      margin: 0;
+    }
+    h3 {
+      margin-top: 0;
+      color: #4caf50;
+    }
+    button {
+      width: 100%;
+      padding: 10px;
+      background-color: #4caf50;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button:hover {
+      background-color: #45a049;
+    }
+    button:disabled {
+      background-color: #555;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #aaaaaa;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    #status.error { color: #ff6b6b; }
+    #status.ok    { color: #4caf50; }
+  </style>
+</head>
+<body>
+  <h3>SheetPulse AI</h3>
+  <button id="analyze-btn">Analyze Sheet Trends</button>
+  <div id="status">Ready to scan...</div>
+
+  <!-- config.js MUST be loaded before popup.js so SHEETPULSE_CONFIG is
+       defined when the click handler runs. config.js is git-ignored because
+       it carries the real API key. config.example.js is the template. -->
+  <script src="config.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
