@@ -1,0 +1,16 @@
+{
+    "manifest_version": 3,
+    "name": "SheetPulse",
+    "version": "1.0",
+    "description": "Analyze retail sales trends and highlight dead stock directly inside your Google Sheets.",
+    "permissions": [
+        "activeTab",
+        "scripting"
+    ],
+    "host_permissions": [
+        "https://docs.google.com/spreadsheets/*"
+    ],
+    "action": {
+        "default_popup": "popup.html"
+    }
+}
