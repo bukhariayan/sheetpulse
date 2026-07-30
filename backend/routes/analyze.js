@@ -9,7 +9,7 @@ const router = express.Router();
 // Same shape the popup already accepts/checks - defence in depth.
 const ID_RE = /^[a-zA-Z0-9_-]{20,80}$/;
 
-router.post('/analyze', async (req, res, next) => {
+router.post('/', async (req, res, next) => {
   try {
     const body = req.body || {};
     const { spreadsheetId } = body;
