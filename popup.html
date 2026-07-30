@@ -367,6 +367,98 @@
     .notes .note-item { margin: 2px 0; }
     .notes .note-item::before { content: '\26A0  '; color: var(--warn); }
 
+    /* ---------- Chart cards (SVG area chart for Sales Over Time) ---------- */
+    .chart-card {
+      /* Inherits .card chrome. Just give the SVG some breathing room. */
+      padding-bottom: 10px;
+    }
+    .chart-svg {
+      display: block;
+      width: 100%;
+      height: 130px;
+      margin-top: 4px;
+      overflow: visible;
+    }
+    .chart-grid {
+      stroke: var(--border);
+      stroke-width: 1;
+      /* Keep stroke at 1px regardless of viewBox scaling so the chart
+         looks identical when the popup is resized. */
+      vector-effect: non-scaling-stroke;
+    }
+    .chart-x-axis { stroke: var(--border-strong); }
+    .chart-line {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 1.75;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+    .chart-area {
+      /* fill is set inline via fill="url(#sp-sales-area)" with the
+         gradient defined inline at the top of the SVG. */
+    }
+    .chart-dot {
+      fill: var(--accent);
+      stroke: var(--bg-elevated);
+      stroke-width: 1.5;
+    }
+    .chart-dot-peak {
+      fill: var(--accent-hover);
+    }
+    .chart-axis-y,
+    .chart-axis-x {
+      fill: var(--text-muted);
+      font-size: 9.5px;
+      font-family: inherit;
+      font-variant-numeric: tabular-nums;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+    }
+    .chart-caption {
+      margin-top: 8px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.01em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Staggered fade-in on first render. Cheap GPU-only animation
+       using opacity so we don't reflow the DOM after the user clicks
+       Analyze. Disabled for users with reduced-motion preference. */
+    @keyframes chart-fade {
+      from { opacity: 0; transform: translateY(2px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .chart-card .chart-grid,
+    .chart-card .chart-axis-y,
+    .chart-card .chart-axis-x {
+      opacity: 0;
+      animation: chart-fade 360ms ease forwards;
+    }
+    .chart-card .chart-area,
+    .chart-card .chart-line,
+    .chart-card .chart-caption {
+      opacity: 0;
+      animation: chart-fade 480ms cubic-bezier(0.4, 0, 0.2, 1) 80ms forwards;
+    }
+    .chart-card .chart-dot {
+      opacity: 0;
+      animation: chart-fade 280ms ease 460ms forwards;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .chart-card .chart-grid,
+      .chart-card .chart-axis-y,
+      .chart-card .chart-axis-x,
+      .chart-card .chart-area,
+      .chart-card .chart-line,
+      .chart-card .chart-dot,
+      .chart-card .chart-caption {
+        animation: none;
+        opacity: 1;
+      }
+    }
+
     .skeleton-stack { margin-top: 10px; }
     .skeleton-card {
       margin-top: 10px;

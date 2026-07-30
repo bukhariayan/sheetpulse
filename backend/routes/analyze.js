@@ -51,8 +51,10 @@ router.post('/', async (req, res, next) => {
       summary: insights.summary,
       totals: insights.totals,
       topByStock: insights.topByStock,
+      byProduct: insights.byProduct,
       byCategory: insights.byCategory,
       bySegment: insights.bySegment,
+      byDate: insights.byDate,
       recent: insights.recent,
       notes: insights.notes
     });

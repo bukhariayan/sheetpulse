@@ -1,8 +1,9 @@
 # SheetPulse
 
-A Chrome extension that surfaces dead-stock and trend insights from a
-Google Sheet, plus a small Express backend that brokers Google Sheets
-via a service account.
+A Chrome extension that summarises sales data from a Google Sheet
+(revenue totals, top orders, revenue by category and segment,
+recent activity), plus a small Express backend that brokers Google
+Sheets via a service account.
 
 ## Layout
 
