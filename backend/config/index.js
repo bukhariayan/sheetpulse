@@ -76,6 +76,11 @@ if (!Number.isInteger(RATE_LIMIT_PER_MIN) || RATE_LIMIT_PER_MIN < 1) {
   fail('RATE_LIMIT_PER_MIN must be a positive integer.');
 }
 
+const ANALYZE_DEAD_DAYS = parseInt(process.env.ANALYZE_DEAD_DAYS || '90', 10);
+if (!Number.isInteger(ANALYZE_DEAD_DAYS) || ANALYZE_DEAD_DAYS < 1) {
+  fail('ANALYZE_DEAD_DAYS must be a positive integer.');
+}
+
 module.exports = {
   API_KEY,
   ALLOWED_ORIGINS,
@@ -85,4 +90,5 @@ module.exports = {
   PORT,
   SHEETS_MAX_ROWS,
   RATE_LIMIT_PER_MIN,
+  ANALYZE_DEAD_DAYS,
 };

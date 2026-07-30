@@ -10,8 +10,9 @@ const WINDOW_MS = 60 * 1000;
 const CLEANUP_MS = 5 * 60 * 1000;
 
 function clientIp(req) {
-  // Single-operator MVP - the server has no proxy in front of it, so
-  // req.ip (which reflects the socket peer by default) is fine.
+  // server.js enables `trust proxy`, so req.ip comes from the leftmost entry
+  // of X-Forwarded-For (set by Render's TLS terminator), which is the real
+  // client IP — exactly what we want for per-IP rate limiting.
   return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
 }
 

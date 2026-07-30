@@ -82,7 +82,7 @@ day-to-day. Switch via Render -> your service -> **Plan**.
 |---|---|
 | `backend/render.yaml` | Service definition (plan, run command, env schema) |
 | `backend/.nvmrc` | Pins Node 20 so Render uses a known-good version |
-| `backend/server.js` | `app.set('trust proxy', 1)` so the rate limiter sees the real client IP behind Render's TLS terminator |
+| `backend/server.js` | `app.set('trust proxy', true)` so the rate limiter sees the real client IP behind Render's TLS terminator |
 | `popup.js` | 28s fetch timeout that surfaces Render cold starts |
 
 ## Endpoints
@@ -110,9 +110,29 @@ account and returns a small summary.
   "title": "Sales 2026",
   "rowCount": 312,
   "columnCount": 8,
-  "truncated": false
+  "truncated": false,
+  "summary": "Sales 2026 • $18.1k total revenue • 312 orders • top category: Electronics • top segment: Enterprise",
+  "totals": {
+    "Total Revenue":    { "sum": 18052.50, "count": 312, "avg": 57.86 },
+    "Quantity sold":    { "sum": 8500,    "count": 312, "avg": 27.24 },
+    "Unit Price (avg)": { "sum": 12800,   "count": 312, "avg": 41.03 }
+  },
+  "topByStock": [ { "row": 287, "label": "ORD-2026-04-174", "Revenue": 5299.20 } ],
+  "byCategory": [ { "category": "Electronics", "revenue": 9848.20, "quantity": 180, "orders": 4 } ],
+  "bySegment":  [ { "segment":  "Enterprise",  "revenue": 8598.70, "quantity": 130, "orders": 3 } ],
+  "recent":     [ { "row": 287, "label": "ORD-2026-04-174", "date": "2026-07-28", "revenue": 1499.50 } ],
+  "notes": []
 }
 ```
+
+The analyzer assumes an 8-column sales-tracker layout:
+
+    A Order ID | B Date | C Product Name | D Category |
+    E Quantity | F Unit Price | G Total Revenue | H Customer Segment
+
+`G Total Revenue` is trusted as the source of truth (the sheet may
+include taxes, discounts, shipping). Mismatches surface as a warning
+string inside `notes[]`.
 
 Errors (400 / 401 / 429 / 500) all return `{ "error": "<message>" }`.
 Stack traces and upstream internals are never leaked.

@@ -2,6 +2,7 @@
 
 const express = require('express');
 const googleSheets = require('../services/googleSheets');
+const analyzer = require('../services/analyze');
 const config = require('../config');
 
 const router = express.Router();
@@ -21,10 +22,40 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: 'invalid spreadsheetId' });
     }
 
-    const result = await googleSheets.fetchSheet(spreadsheetId, {
-      maxRows: config.SHEETS_MAX_ROWS,
+    const sheet = await googleSheets.fetchSheet(spreadsheetId, {
+      maxRows: config.SHEETS_MAX_ROWS
     });
-    return res.json(result);
+
+    // Run the deterministic analyzer over the (headers, rows) shape.
+    // The analyzer is pure + defensive - it never throws and always
+    // returns the standard v2 schema-aware shape: {summary, totals,
+    // topByStock, byCategory, bySegment, recent, notes} - so we can
+    // trust its output here. (The legacy `deadStockDays` option was
+    // dropped when the inventory/dead-stock heuristics were removed.)
+    const insights = analyzer.analyze({
+      title: sheet.title,
+      headers: sheet.headers || [],
+      rows: sheet.rows || [],
+      truncated: sheet.truncated
+    });
+
+    // Merge: preserve the legacy fields the popup has always read;
+    // surface the new sales-tracker insights on top. deadStock is
+    // intentionally absent - sales data has no inventory concept
+    // and the analyzer no longer computes one.
+    return res.json({
+      title: sheet.title,
+      rowCount: sheet.rowCount,
+      columnCount: sheet.columnCount,
+      truncated: sheet.truncated,
+      summary: insights.summary,
+      totals: insights.totals,
+      topByStock: insights.topByStock,
+      byCategory: insights.byCategory,
+      bySegment: insights.bySegment,
+      recent: insights.recent,
+      notes: insights.notes
+    });
   } catch (err) {
     return next(err);
   }
