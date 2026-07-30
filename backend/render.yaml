@@ -1,0 +1,75 @@
+# Render Blueprint for the SheetPulse backend.
+# Reference: https://render.com/docs/blueprint-spec
+#
+# HOW TO USE THIS:
+#   1. Push this repo (with this file) to GitHub.
+#   2. In Render -> New + -> Blueprint, point at this repo.
+#   3. Render reads this file and creates the web service.
+#   4. Render prompts you for the env vars flagged `sync: false`
+#      (the two Google service-account fields). Paste them from
+#      your downloaded service-account JSON key file.
+#   5. After the first deploy, find your extension id at
+#      chrome://extensions (Developer mode on) and edit
+#      ALLOWED_ORIGINS in the Render dashboard.
+#
+# IMPORTANT about PORT: do NOT declare PORT here. Render injects
+# it at runtime (dynamic per service) and a user-set PORT values
+# conflicts with Render's assignment. backend/server.js reads
+# process.env.PORT directly, so the dynamic value just works.
+#
+# IMPORTANT about API_KEY: backend/config/index.js validates API_KEY
+# with the strict regex /^[a-f0-9]{64}$/i (32 random bytes hex-encoded).
+# Render's default `generateValue: true` produces an alphanumeric
+# string and would fail that check on boot. Explicitly requesting
+# `charset: hex, byteLength: 32` guarantees the generated value is
+# valid for the backend without manual rotation.
+#
+# Once deployed:
+#   - Set API_BASE in the extension's config.js to your Render URL
+#     (e.g. https://sheetpulse-backend.onrender.com).
+#   - Add that URL to manifest.json under host_permissions.
+#   - Free plan spins down after ~15 min idle, expecting ~30s
+#     cold starts on the first request after that. The popup
+#     has a 28s fetch timeout to surface this as a clear error.
+
+services:
+  - type: web
+    name: sheetpulse-backend
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    # CRITICAL: build/install must run inside backend/ where
+    # package.json lives. Without this, Render runs npm install at
+    # repo root which has no package.json (only manifest.json for
+    # the Chrome extension), and the build fails immediately.
+    rootDir: backend
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20.11.0
+      - key: SHEETS_MAX_ROWS
+        value: "5000"
+      - key: RATE_LIMIT_PER_MIN
+        value: "30"
+      # Shared gate key - 32 random bytes hex-encoded so the
+      # backend's strict-hex validator accepts it directly.
+      # Copy the generated value into the extension's config.js
+      # as window.SHEETPULSE_CONFIG.API_KEY.
+      - key: API_KEY
+        generateValue:
+          byteLength: 32
+          charset: hex
+      # CORS - replace with your real extension id after loading
+      # the unpacked extension (chrome://extensions).
+      - key: ALLOWED_ORIGINS
+        value: chrome-extension://REPLACE_WITH_YOUR_EXTENSION_ID
+      # Google Service Account (the real sensitive credential).
+      # You will paste these manually in the Render dashboard after
+      # the first deploy - they never live in this YAML file.
+      - key: GOOGLE_CLIENT_EMAIL
+        sync: false
+      - key: GOOGLE_PRIVATE_KEY
+        sync: false
