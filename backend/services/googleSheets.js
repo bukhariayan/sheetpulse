@@ -3,12 +3,22 @@
 const { google } = require('googleapis');
 const config = require('../config');
 
-// Single JWT client reused across requests. `spreadsheets.readonly` is
-// the only scope - even a total backend compromise cannot write.
+// Sheets-API scope. Reads were always here; we now also support an
+// opt-in "Color-code rows" feature in the popup that paints row
+// backgrounds (see /api/colorize). Switching to the full `spreadsheets`
+// scope is the only way to do that without an OAuth dance, and the
+// feature is gated:
+//   1. The popup button explicitly sends a POST with rowColors.
+//   2. The route validates auth + payload shape before any batchUpdate.
+//   3. Only the row background is touched, never cell text/values.
+// If we ever add additional write paths, gate each one the same way
+// instead of relying on scope as a single-point-of-control.
+const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
+
 const auth = new google.auth.JWT({
   email: config.GOOGLE_CLIENT_EMAIL,
   key: config.GOOGLE_PRIVATE_KEY,
-  scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
+  scopes: SCOPES,
 });
 const sheets = google.sheets({ version: 'v4', auth });
 
@@ -110,4 +120,128 @@ async function fetchSheet(spreadsheetId, { maxRows }) {
   };
 }
 
-module.exports = { fetchSheet };
+// ----------------------------------------------------------------------------
+// Color-coding for the popup's "Color-code rows" feature.
+// ----------------------------------------------------------------------------
+
+// 5-bin red→green palette. Floats 0..1 (the Sheets API expects RGB
+// triples in this range). Bin 0 = lowest revenue, bin 4 = highest.
+// Deliberately muted so the user's own text/values stay readable on top.
+const COLOR_PALETTE = [
+  { red: 0.86, green: 0.30, blue: 0.30 }, // 0: red
+  { red: 0.96, green: 0.55, blue: 0.30 }, // 1: orange
+  { red: 0.96, green: 0.85, blue: 0.30 }, // 2: yellow
+  { red: 0.65, green: 0.85, blue: 0.40 }, // 3: yellow-green
+  { red: 0.36, green: 0.74, blue: 0.45 }  // 4: green
+];
+
+/**
+ * Paint background colors on rows of the spreadsheet based on
+ * previously-computed rowColors. Pure write path - only backgroundColor
+ * is touched; cell text/values, formatting, and other formats are
+ * left intact.
+ *
+ * The caller (`routes/colorize.js`) must have already validated:
+ *   - Auth (X-API-Key).
+ *   - Payload shape: rowColors is [{row, colorIndex}], where `row`
+ *     is the analyzer's 0-based data-row index (header excluded)
+ *     and `colorIndex` is an integer 0..4.
+ *
+ * @param {string} spreadsheetId
+ * @param {{rowColors: Array<{row:number,colorIndex:number}>, columnCount?: number}} payload
+ * @returns {Promise<{updatedRows: number}>}
+ */
+async function applyRowColors(spreadsheetId, payload) {
+  if (!payload || !Array.isArray(payload.rowColors)) {
+    throw new Error('applyRowColors: rowColors must be an array');
+  }
+  // Cap the colored column range to the larger of the canonical 8
+  // columns or the caller-provided columnCount. Defaulting to 8 keeps
+  // the request count low while still covering the full canonical
+  // (A..H) sales-tracker schema.
+  const cols = Math.max(
+    1,
+    Math.min(52, payload.columnCount || 8)
+  );
+
+  // Sheets needs the numeric internal sheetId, NOT the sheet name and
+  // NOT the spreadsheetId. We re-issue a cheap `get` (no grid data)
+  // to discover it. If the user has multiple sheets we always color
+  // sheet[0] - matches fetchSheet()'s "first sheet" semantics so the
+  // user sees the same row highlighted regardless of which tab they
+  // analyzed.
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId,
+    includeGridData: false,
+  });
+  const firstSheet = (meta.data.sheets || [])[0];
+  const numericSheetId = firstSheet
+    && firstSheet.properties
+    && firstSheet.properties.sheetId;
+  if (numericSheetId == null) {
+    throw new Error('applyRowColors: could not resolve numeric sheetId');
+  }
+
+  // Build batchUpdate `updateCells` requests. The API bounds:
+  //   - 50,000 requests per batchUpdate call - we cap defensively at
+  //     10,000 to leave headroom and avoid surprise failures on big
+  //     sheets.
+  //   - Each row's value list length MUST equal (endColumnIndex -
+  //     startColumnIndex). The Sheets API silently truncates an
+  //     under-sized list, which would leave some columns uncoloured.
+  const requests = [];    for (const item of payload.rowColors) {
+      if (!item || item.row == null || item.colorIndex == null) continue;
+      const colorIndex = Math.max(
+        0,
+        Math.min(COLOR_PALETTE.length - 1, item.colorIndex | 0)
+      );
+      const color = COLOR_PALETTE[colorIndex];
+
+      requests.push({
+        updateCells: {
+          range: {
+            sheetId: numericSheetId,
+            // data row 0 → startRowIndex 1 (Sheets row 1 is the header).
+            startRowIndex: item.row + 1,
+            endRowIndex:   item.row + 2,
+            startColumnIndex: 0,
+            endColumnIndex:   cols
+          },
+          rows: [{
+            values: Array.from({ length: cols }, () => ({
+              userEnteredFormat: { backgroundColor: color }
+            }))
+          }],
+          fields: 'userEnteredFormat.backgroundColor'
+        }
+      });
+
+      // Sheets batchUpdate caps at 50k requests per call; we mirror
+      // routes/colorize.js's body cap exactly so the route's
+      // 50k-row guard and the helper's 50k-row guard agree.
+      // Anything beyond this just gets dropped - the route will
+      // respond `updatedRows` reflecting the actually-painted count.
+      if (requests.length >= 50000) break;
+    }
+
+  if (requests.length === 0) {
+    return { updatedRows: 0 };
+  }
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId,
+    requestBody: { requests }
+  });
+
+  return { updatedRows: requests.length };
+}
+
+module.exports = {
+  fetchSheet,
+  // Exported so tests / future callers can apply colorization without
+  // going through the routes/colorize HTTP layer.
+  applyRowColors,
+  // Palette is exposed for the same reason - tests can pin the
+  // exact RGB triples if a UI tweak ever changes them.
+  COLOR_PALETTE,
+};

@@ -39,10 +39,14 @@ router.post('/', async (req, res, next) => {
       truncated: sheet.truncated
     });
 
-    // Merge: preserve the legacy fields the popup has always read;
-    // surface the new sales-tracker insights on top. deadStock is
-    // intentionally absent - sales data has no inventory concept
-    // and the analyzer no longer computes one.
+    // v2 protocol: narrower than v1. `topByStock` (per-order ranking)
+    // was dropped in v2 because `byProduct` aggregates more usefully
+    // at-a-glance. The shape now is: headline reads (title, summary,
+    // totals, truncated flag), chart-friendly aggregations
+    // (byProduct, byDate, byCategory, bySegment), worklist-style
+    // lists (recent), and the `rowColors`/`colorScale` pair that
+    // drives the "Color-code rows" feature - pre-binned server-side
+    // so the popup doesn't have to re-rank on the client.
     return res.json({
       title: sheet.title,
       rowCount: sheet.rowCount,
@@ -50,12 +54,13 @@ router.post('/', async (req, res, next) => {
       truncated: sheet.truncated,
       summary: insights.summary,
       totals: insights.totals,
-      topByStock: insights.topByStock,
       byProduct: insights.byProduct,
       byCategory: insights.byCategory,
       bySegment: insights.bySegment,
       byDate: insights.byDate,
       recent: insights.recent,
+      rowColors: insights.rowColors,
+      colorScale: insights.colorScale,
       notes: insights.notes
     });
   } catch (err) {

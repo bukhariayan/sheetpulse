@@ -7,6 +7,8 @@ const rateLimit = require('./middleware/rateLimit');
 const auth = require('./middleware/auth');
 const errorHandler = require('./middleware/errorHandler');
 const analyzeRouter = require('./routes/analyze');
+const colorizeRouter = require('./routes/colorize');
+const setupInfoRouter = require('./routes/setupInfo');
 
 const app = express();
 
@@ -32,8 +34,18 @@ app.use(corsMiddleware);
 
 // 2. Rate limit + API-key gate scoped to /api/*.
 app.use('/api', rateLimit);
+
+// Public setup endpoint (no auth) - registered BEFORE the auth
+// middleware so it isn't gated by the API key. Still CORS-gated to
+// the extension origin and rate-limited like every /api/* path. The
+// SA email it returns is not a credential; the spreadsheet still
+// has to be explicitly shared with it before the SA can read it.
+app.use('/api/setup-info', setupInfoRouter);
+
+// Everything else under /api/ requires the extension's API key.
 app.use('/api', auth);
 app.use('/api/analyze', analyzeRouter);
+app.use('/api/colorize', colorizeRouter);
 
 // Health check (unauthenticated, useful for uptime monitoring).
 app.get('/healthz', (_req, res) => {

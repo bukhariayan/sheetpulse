@@ -619,6 +619,19 @@
             showSkeleton(false);
             if (res.ok) {
               renderResults(res.body || {});
+              // Publish the analyzed body so add-on scripts
+              // (popup/features.js) can render dependent cards
+              // - the Getting Started card is hidden after the
+              //   first successful analyze, and the Color-code
+              //   rows button appears - without re-fetching from
+              //   the network.
+              try {
+                document.dispatchEvent(new CustomEvent('sheetpulse:analyzed', {
+                  detail: { body: res.body || {}, spreadsheetId: id }
+                }));
+              } catch (_) { /* CustomEvent unavailable */ }
+              window.__sheetpulseLastBody = res.body || {};
+              window.__sheetpulseLastSpreadsheetId = id;
               setStatusPill(
                 (res.body && res.body.summary) ? res.body.summary : 'Loaded.',
                 'ok'

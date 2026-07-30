@@ -3,27 +3,45 @@
 <head>
   <meta charset="utf-8">
   <title>SheetPulse</title>
-  <style>
-    /* Design tokens - dark theme with green accent */
-    :root {
-      --bg-base: #1a1a1a;
-      --bg-elevated: #232323;
-      --bg-hover: rgba(255, 255, 255, 0.025);
-      --border: #2c2c2c;
-      --border-strong: #3a3a3a;
-      --text-primary: #f0f0f0;
-      --text-secondary: #b0b0b0;
-      --text-muted: #777;
-      --accent: #4caf50;
-      --accent-hover: #5dbf60;
-      --accent-pressed: #43a047;
-      --warn: #ffa726;
-      --critical: #ff6b6b;
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
-      --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.3);
-      --radius: 8px;
-      --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-    }
+  <link rel="stylesheet" href="popup/style.css">
+</head>
+<body>
+  <div class="header">
+    <div class="header-title">
+      <div class="logo"></div>
+      <h1>SheetPulse</h1>
+    </div>
+    <div class="status-dot idle" id="status-dot"></div>
+  </div>
+
+  <button id="analyze-btn" type="button">Analyze Sheet Trends</button>
+
+  <div id="status-pill">Click the button to scan your active Google Sheet.</div>
+
+  <div id="skeleton">
+    <div class="skeleton-card"><div class="skeleton line-1"></div><div class="skeleton line-2"></div><div class="skeleton line-3"></div></div>
+    <div class="skeleton-card"><div class="skeleton line-2"></div><div class="skeleton line-1"></div></div>
+  </div>
+
+  <div id="results-container">
+    <!-- populated by popup/main.js (see popup/cards/*) -->
+  </div>
+
+  <!--
+    Script wiring:
+      popup.js          - existing orchestrator, card renderers, click handler.
+      popup/features.js - add-on: Getting Started card + Color-code button.
+                          Hooks into popup.js via a 'sheetpulse:analyzed'
+                          CustomEvent dispatched after a successful analyze.
+    The full module split (popup/main.js + popup/cards/* + popup/utils/*)
+    is the next phase - see README.
+  -->
+  <script src="config.js"></script>
+  <script src="popup.js"></script>
+  <script src="popup/features.js"></script>
+</body>
+</html>
+
 
     * { box-sizing: border-box; }
 
