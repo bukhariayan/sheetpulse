@@ -16,8 +16,8 @@ const express = require('express');
 
 const router = express.Router();
 
-// Canonical schema. Mirrored on the frontend in popup/cards/setup.js
-// so the card can render inline without an extra round-trip - but the
+// Canonical schema. Mirrored on the frontend in popup/features.js so
+// the card can render inline without an extra round-trip - but the
 // server is the source of truth in case the contract ever changes.
 const SCHEMA_COLUMNS = [
   { letter: 'A', name: 'Order ID',         hint: 'unique id per row' },

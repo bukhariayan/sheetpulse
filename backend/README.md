@@ -127,7 +127,8 @@ summary.
     "Quantity sold":    { "sum": 8500,    "count": 312, "avg": 27.24 },
     "Unit Price (avg)": { "sum": 12800,   "count": 312, "avg": 41.03 }
   },
-  "topByStock": [ { "row": 287, "label": "ORD-2026-04-174", "Revenue": 5299.20 } ],
+  "byProduct":  [ { "name": "Laptop Pro", "revenue": 5299.20, "quantity": 3, "orders": 3 } ],
+  "byDate":     [ { "date": "2026-07-28", "revenue": 1499.50, "quantity": 40, "orders": 12 } ],
   "byCategory": [ { "category": "Electronics", "revenue": 9848.20, "quantity": 180, "orders": 4 } ],
   "bySegment":  [ { "segment":  "Enterprise",  "revenue": 8598.70, "quantity": 130, "orders": 3 } ],
   "recent":     [ { "row": 287, "label": "ORD-2026-04-174", "date": "2026-07-28", "revenue": 1499.50 } ],
@@ -156,8 +157,9 @@ The backend still keeps a service account as a **fallback** for
 users who decline OAuth or run older extension versions. The SA
 scope is `spreadsheets.readonly`.
 
-Errors (400 / 401 / 429 / 500) all return `{ "error": "<message>" }`.
-Stack traces and upstream internals are never leaked.
+Errors (400 / 401 / 403 / 404 / 429 / 500) all return
+`{ "error": "<message>" }`. Stack traces and upstream internals are
+never leaked.
 
 ### `GET /healthz`
 

@@ -2,7 +2,7 @@
   "name": "sheetpulse-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "SheetPulse Express backend - brokers Google Sheets reads via a service account.",
+  "description": "SheetPulse Express backend - brokers Google Sheets reads via user OAuth (service-account fallback).",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

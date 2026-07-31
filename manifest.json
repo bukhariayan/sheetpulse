@@ -11,10 +11,10 @@
     "host_permissions": [
         "https://docs.google.com/spreadsheets/*",
         "http://localhost:3000/*",
-        "https://YOUR_BACKEND_DOMAIN_HERE/*"
+        "https://sheetpulse-yles.onrender.com/*"
     ],
     "oauth2": {
-        "client_id": "YOUR_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+        "client_id": "221572106107-ukr9qbjledjh2ueh22aubtq2v259h6tb.apps.googleusercontent.com",
         "scopes": [
             "https://www.googleapis.com/auth/spreadsheets.readonly"
         ]

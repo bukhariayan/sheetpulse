@@ -24,17 +24,15 @@
   </div>
 
   <div id="results-container">
-    <!-- populated by popup/main.js (see popup/cards/*) -->
+    <!-- populated by popup.js / popup/features.js -->
   </div>
 
   <!--
     Script wiring:
-      popup.js          - existing orchestrator, card renderers, click handler.
+      popup.js          - orchestrator, card renderers, click handler.
       popup/features.js - add-on: Getting Started card (schema reference).
                           Hooks into popup.js via a 'sheetpulse:analyzed'
                           CustomEvent dispatched after a successful analyze.
-    The full module split (popup/main.js + popup/cards/* + popup/utils/*)
-    is the next phase - see README.
   -->
   <script src="config.js"></script>
   <script src="popup.js"></script>

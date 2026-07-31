@@ -35,26 +35,14 @@
  *     byCategory: [{category,revenue,quantity,orders}],
  *     bySegment:  [{segment,revenue,quantity,orders}],
  *     recent:     [{row,label,product,revenue,quantity,date}],
- *     rowColors:  [{row,colorIndex,revenue}],         // pre-binned for "Color-code Sheet"
- *     colorScale: {min,max},                          // legend data for colorize card
  *     notes }
- *
- *   `topByStock` was removed in v2 - the per-order "Top by Revenue"
- *   list was superseded by the per-product `byProduct` aggregation
- *   which aggregates more usefully at-a-glance. If a future caller
- *   needs per-order rows again, it can be re-introduced and called
- *   out in routes/analyze.js the same way `byProduct` is.
- *
- *   deadStock is intentionally absent. Sales data has no inventory
- *   concept, and the popup check uses Array.isArray on body.deadStock
- *   which safely treats missing keys as falsy.
  *
  * DESIGN
  *   - Pure: no I/O, no LLM, no Google calls.
  *   - Defensive: never throws. Insufficient schema → return early with
  *     a `{summary:'...', notes:[...], totals:{}, ...}` shape.
  *   - Bounded: byProduct=8, byCategory=8, bySegment=8, byDate=30,
- *     recent=5, rowColors=5000 (the row cap).
+ *     recent=5.
  */
 
 const MAX_CATEGORY_ROWS = 8;
@@ -184,11 +172,13 @@ function formatCurrency(n) {
 
 /**
  * @param {{title?: string|null, headers: string[], rows: string[][], truncated?: boolean}} rawInput
- * @returns {{summary:string, totals:object, topByStock:Array, byCategory:Array, bySegment:Array, recent:Array, notes:string[]}}
+ * @returns {{summary:string, totals:object, byProduct:Array, byDate:Array, byCategory:Array, bySegment:Array, recent:Array, notes:string[]}}
  */  function analyze(rawInput) {
   const result = {
     summary: '',
     totals: {},
+    byProduct: null,
+    byDate: null,
     byCategory: null,
     bySegment: null,
     recent: null,
@@ -333,7 +323,7 @@ function formatCurrency(n) {
       result.recent = recent.length ? recent : null;
     }
 
-    // 4b. Time series (most recent MAX_DATE_ROWS distinct dates, asc
+    // 5. Time series (most recent MAX_DATE_ROWS distinct dates, asc
     //     by date). Drives the "Sales Over Time" area chart in the
     //     popup. We do NOT clip to RECENT_WINDOW_DAYS here - unlike
     //     `recent` which is explicitly a "last N days" view, the
@@ -357,39 +347,6 @@ function formatCurrency(n) {
         .sort(function (a, b) { return a.date.localeCompare(b.date); })
         .slice(-MAX_DATE_ROWS);
       result.byDate = series.length ? series : null;
-    }
-
-    // 5. Color-coding bins. Per-sheet percentile rank into a 5-bin
-    //    red→green palette so the popup can offer "Color-code rows
-    //    by revenue" without recomputing the distribution in the
-    //    browser. Sorted ascending by revenue so bin 0 = lowest,
-    //    bin 4 = highest. Rows without a positive, parseable
-    //    revenue are skipped (not binned) so a missing field reads
-    //    visually as "no data" rather than "low revenue".
-    {
-      const ranked = enriched
-        .filter(function (e) { return e.revenue != null && e.revenue > 0; })
-        .slice()
-        .sort(function (a, b) { return a.revenue - b.revenue; });
-      const nR = ranked.length;
-      if (nR > 0) {
-        const bins = [];
-        const minR = ranked[0].revenue;
-        const maxR = ranked[nR - 1].revenue;
-        for (let i = 0; i < nR; i++) {
-          // Map i into [0,1] and bin into 5 equal-sized buckets.
-          // For nR===1 we land in the middle bin so a single-row
-          // sheet doesn't render as worst-case red.
-          const rank = nR === 1 ? 0.5 : i / (nR - 1);
-          const colorIndex = Math.min(4, Math.floor(rank * 5));
-          bins.push({ row: ranked[i].row, colorIndex: colorIndex, revenue: ranked[i].revenue });
-        }
-        result.rowColors = bins;
-        result.colorScale = { min: minR, max: maxR };
-      } else {
-        result.rowColors = null;
-        result.colorScale = null;
-      }
     }
 
     // 6. Summary. Sales-flavored (replaces the old "no qty/date

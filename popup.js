@@ -11,9 +11,10 @@
   //      orders + category bars + segment bars + recent activity +
   //      totals + notes - into #results-container cards.
   //
-  // The analyzer assumes a canonical 7-column sales-tracker layout
+  // The analyzer assumes a canonical 8-column sales-tracker layout
   // (Order ID / Date / Product Name / Category / Quantity / Unit
-  // Price / Customer Segment). Mismatches surface in the notes card.
+  // Price / Total Revenue / Customer Segment). Mismatches surface
+  // in the notes card.
 
   // Hard cap for one analyze request. Slightly under the worst-case
   // Render free-tier cold start (~30s after a ~15min idle spin-down).
@@ -445,13 +446,12 @@
   //   4. Fallback - no notes but somehow still empty. Show the
   //      canonical column-position hint.
   function renderEmptyState(body) {
-    var hasTop     = Array.isArray(body.topByStock) && body.topByStock.length > 0;
     var hasProduct = Array.isArray(body.byProduct) && body.byProduct.length > 0;
     var hasDate    = Array.isArray(body.byDate)    && body.byDate.length > 0;
     var hasCats    = Array.isArray(body.byCategory) && body.byCategory.length > 0;
     var hasSegs    = Array.isArray(body.bySegment)  && body.bySegment.length > 0;
     var hasTotals  = !!body.totals && Object.keys(body.totals).length > 0;
-    if (hasTop || hasProduct || hasDate || hasCats || hasSegs || hasTotals) return '';
+    if (hasProduct || hasDate || hasCats || hasSegs || hasTotals) return '';
 
     var isStaleBackend =
       body.byProduct === undefined ||
@@ -494,11 +494,9 @@
     // headline revenue number, then the trend chart (big picture),
     // then the ranked insights that explain the trend (top
     // products), the supporting breakdowns (category / segment),
-    // then recency. The order-level "Top by Revenue" list is
-    // dropped because the new Top Products chart aggregates more
-    // usefully for at-a-glance reading; order-level rows remain
-    // available in the analyzer payload (`topByStock`) for any
-    // future caller that wants them.
+    // then recency. The order-level "Top by Revenue" list is dropped
+    // in favor of the Top Products chart, which aggregates more
+    // usefully for at-a-glance reading.
     var sections = '';
     sections += renderSheetCard(body);
     if (body.totals && Object.keys(body.totals).length > 0) {

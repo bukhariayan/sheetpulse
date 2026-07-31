@@ -28,35 +28,53 @@ router.post('/', async (req, res, next) => {
     // on a pre-OAuth version of the extension).
     var sheet;
     var authHeader = req.get('Authorization');
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      var accessToken = authHeader.slice(7);
-      try {
+    try {
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        var accessToken = authHeader.slice(7);
         sheet = await googleSheets.fetchSheetWithUserToken(spreadsheetId, accessToken, {
           maxRows: config.SHEETS_MAX_ROWS
         });
-      } catch (err) {
-        // If the OAuth token is expired or the user doesn't have
-        // access, Google returns a 401/403. Surface a clear message
-        // so the user knows to re-authenticate.
-        if (err && (err.code === 401 || err.code === 403)) {
-          return res.status(401).json({
-            error: 'Your Google session expired or you don\'t have access to this sheet. Click Analyze again to refresh your login.'
-          });
-        }
-        throw err;
+      } else {
+        sheet = await googleSheets.fetchSheet(spreadsheetId, {
+          maxRows: config.SHEETS_MAX_ROWS
+        });
       }
-    } else {
-      sheet = await googleSheets.fetchSheet(spreadsheetId, {
-        maxRows: config.SHEETS_MAX_ROWS
-      });
+    } catch (err) {
+      // Normalise Google API errors (GaxiosError) into user-facing
+      // messages so every failure path gives a clear diagnostic
+      // instead of a generic 500 "internal error".
+      var gCode = err && (err.code || err.status);
+      if (gCode === 401) {
+        return res.status(401).json({
+          error: 'Your Google login has expired. Click Analyze again to refresh.'
+        });
+      }
+      if (gCode === 403) {
+        return res.status(403).json({
+          error: 'SheetPulse was denied access. Ensure this sheet exists and is shared with your Google account.'
+        });
+      }
+      if (gCode === 404) {
+        return res.status(404).json({
+          error: 'Sheet not found. Make sure the spreadsheet URL is correct and accessible to your Google account.'
+        });
+      }
+      if (gCode === 429) {
+        return res.status(429).json({
+          error: 'Google API rate limit reached. Please wait a moment and try again.'
+        });
+      }
+      // Fallback: unexpected error — pass to the centralized error
+      // handler which logs server-side and returns "internal error"
+      // without leaking implementation details.
+      return next(err);
     }
 
     // Run the deterministic analyzer over the (headers, rows) shape.
     // The analyzer is pure + defensive - it never throws and always
-    // returns the standard v2 schema-aware shape: {summary, totals,
-    // topByStock, byCategory, bySegment, recent, notes} - so we can
-    // trust its output here. (The legacy `deadStockDays` option was
-    // dropped when the inventory/dead-stock heuristics were removed.)
+    // returns the standard schema-aware shape: {summary, totals,
+    // byProduct, byDate, byCategory, bySegment, recent, notes} - so
+    // we can trust its output here.
     const insights = analyzer.analyze({
       title: sheet.title,
       headers: sheet.headers || [],
@@ -64,11 +82,9 @@ router.post('/', async (req, res, next) => {
       truncated: sheet.truncated
     });
 
-    // v2 protocol: `topByStock` (per-order ranking) was dropped because
-    // `byProduct` aggregates more usefully at-a-glance. Shape:
-    // headline reads (title, summary, totals, truncated), chart-
-    // friendly aggregations (byProduct, byDate, byCategory,
-    // bySegment), and worklist-style lists (recent).
+    // Response shape: headline reads (title, summary, totals,
+    // truncated), chart-friendly aggregations (byProduct, byDate,
+    // byCategory, bySegment), and worklist-style lists (recent).
     return res.json({
       title: sheet.title,
       rowCount: sheet.rowCount,
