@@ -20,12 +20,13 @@ module.exports = function corsMiddleware(req, res, next) {
   }
 
   if (req.method === 'OPTIONS') {
-    // Preflight for POST /api/analyze with Content-Type + X-API-Key.
+    // Preflight for POST /api/analyze with Content-Type, X-API-Key, and
+    // the optional Authorization (Bearer Google OAuth token) header.
     if (origin && isAllowed(origin)) {
-      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, X-API-Key'
+        'Content-Type, X-API-Key, Authorization'
       );
       res.setHeader('Access-Control-Max-Age', '600');
     }

@@ -536,7 +536,7 @@
 
   // ---- network -------------------------------------------------------------
 
-  function analyze(spreadsheetId, cfg) {
+  function analyze(spreadsheetId, cfg, oauthToken) {
     var url = cfg.API_BASE.replace(/\/+$/, '') + '/api/analyze';
     var controller = (typeof AbortController !== 'undefined')
       ? new AbortController()
@@ -545,12 +545,16 @@
     if (controller) {
       timer = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
     }
+    var headers = {
+      'Content-Type': 'application/json',
+      'X-API-Key': cfg.API_KEY
+    };
+    if (oauthToken) {
+      headers['Authorization'] = 'Bearer ' + oauthToken;
+    }
     return fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-API-Key': cfg.API_KEY
-      },
+      headers: headers,
       body: JSON.stringify({ spreadsheetId: spreadsheetId }),
       signal: controller ? controller.signal : undefined
     }).then(function (resp) {
@@ -574,7 +578,60 @@
     });
   }
 
-  // ---- click handler -------------------------------------------------------
+  // ---- OAuth-aware click handler ------------------------------------------
+
+  /**
+   * Perform the actual analysis once we have a spreadsheet id and an
+   * OAuth token (or null if the user declined / OAuth is unavailable).
+   * Extracted so the getAuthToken callback nesting stays readable.
+   */
+  function performAnalysis(id, cfg, oauthToken, analyzeBtn) {
+    analyzeBtn.disabled = true;
+    setStatusDot('live');
+    hideStatusPill();
+    clearResults();
+    showSkeleton(true);
+    setStatusPill('Reading "' + id.slice(0, 12) + '..."');
+
+    analyze(id, cfg, oauthToken)
+      .then(function (res) {
+        showSkeleton(false);
+        if (res.ok) {
+          renderResults(res.body || {});
+          // Publish the analyzed body so add-on scripts
+          // (popup/features.js) can react - the Getting Started
+          // card is hidden after the first successful analyze.
+          try {
+            document.dispatchEvent(new CustomEvent('sheetpulse:analyzed', {
+              detail: { body: res.body || {}, spreadsheetId: id }
+            }));
+          } catch (_) { /* CustomEvent unavailable */ }
+          window.__sheetpulseLastBody = res.body || {};
+          window.__sheetpulseLastSpreadsheetId = id;
+          setStatusPill(
+            (res.body && res.body.summary) ? res.body.summary : 'Loaded.',
+            'ok'
+          );
+          setStatusDot('idle');
+        } else {
+          var msg = (res.body && res.body.error) || ('HTTP ' + res.status);
+          setStatusPill('Error: ' + msg, 'error');
+          setStatusDot('error');
+        }
+      })
+      .catch(function (err) {
+        showSkeleton(false);
+        if (err && err.isTimeout) {
+          setStatusPill(err.message, 'error');
+        } else {
+          setStatusPill('Network error: ' + (err && err.message || 'unknown'), 'error');
+        }
+        setStatusDot('error');
+      })
+      .then(function () {
+        analyzeBtn.disabled = false;
+      });
+  }
 
   var btn = $('analyze-btn');
   if (btn) {
@@ -592,12 +649,6 @@
         return;
       }
 
-      btn.disabled = true;
-      setStatusDot('live');
-      hideStatusPill();
-      clearResults();
-      showSkeleton(true);
-
       chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
         var tab = tabs && tabs[0];
         var tabUrl = tab && tab.url;
@@ -605,56 +656,35 @@
 
         if (!id) {
           btn.disabled = false;
-          showSkeleton(false);
-          hideStatusPill();
           setStatusPill('Open a Google Sheets tab first, then click again.', 'error');
           setStatusDot('error');
           return;
         }
 
-        setStatusPill('Reading "' + id.slice(0, 12) + '..."');
-
-        analyze(id, cfg)
-          .then(function (res) {
-            showSkeleton(false);
-            if (res.ok) {
-              renderResults(res.body || {});
-              // Publish the analyzed body so add-on scripts
-              // (popup/features.js) can render dependent cards
-              // - the Getting Started card is hidden after the
-              //   first successful analyze, and the Color-code
-              //   rows button appears - without re-fetching from
-              //   the network.
-              try {
-                document.dispatchEvent(new CustomEvent('sheetpulse:analyzed', {
-                  detail: { body: res.body || {}, spreadsheetId: id }
-                }));
-              } catch (_) { /* CustomEvent unavailable */ }
-              window.__sheetpulseLastBody = res.body || {};
-              window.__sheetpulseLastSpreadsheetId = id;
-              setStatusPill(
-                (res.body && res.body.summary) ? res.body.summary : 'Loaded.',
-                'ok'
-              );
-              setStatusDot('idle');
-            } else {
-              var msg = (res.body && res.body.error) || ('HTTP ' + res.status);
-              setStatusPill('Error: ' + msg, 'error');
-              setStatusDot('error');
-            }
-          })
-          .catch(function (err) {
-            showSkeleton(false);
-            if (err && err.isTimeout) {
-              setStatusPill(err.message, 'error');
-            } else {
-              setStatusPill('Network error: ' + (err && err.message || 'unknown'), 'error');
-            }
-            setStatusDot('error');
-          })
-          .then(function () {
-            btn.disabled = false;
-          });
+        // Get an OAuth token for the user's Google account.
+        // First try the cached token (no prompt). If there isn't
+        // one, trigger the interactive consent flow — the popup
+        // may close during this, but on the next open + click the
+        // cached token will be used instantly.
+        chrome.identity.getAuthToken({ interactive: false }, function (token) {
+          if (chrome.runtime.lastError || !token) {
+            // No cached token — prompt the user. The popup may close
+            // when Google's consent dialog opens; on the next open
+            // the token will be cached and getAuthToken (non-
+            // interactive) will return it instantly.
+            chrome.identity.getAuthToken({ interactive: true }, function (token) {
+              if (chrome.runtime.lastError || !token) {
+                // OAuth declined or unavailable. Fall back to the
+                // service-account path (the backend will use its SA).
+                performAnalysis(id, cfg, null, btn);
+              } else {
+                performAnalysis(id, cfg, token, btn);
+              }
+            });
+          } else {
+            performAnalysis(id, cfg, token, btn);
+          }
+        });
       });
     });
   }

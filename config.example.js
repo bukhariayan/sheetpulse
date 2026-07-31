@@ -16,19 +16,22 @@
  *
  * Security model — read this before changing anything:
  *
- *  1. This key is shipped inside every install of the SheetPulse Chrome
- *     extension, so anyone who downloads the .crx can read it. Treat it as a
- *     low-trust secret, not a cryptographic secret.
- *  2. Real defence comes from layering, not the key itself:
+ *  1. Primary auth is Google OAuth: the extension uses
+ *     chrome.identity.getAuthToken() to get a user-scoped access token.
+ *     The backend uses that token to read the user's sheet directly —
+ *     no service-account sharing needed.
+ *  2. The API key is a fallback gate. If the user declines OAuth (or
+ *     runs an older extension version), the backend falls back to its
+ *     service account.
+ *  3. Real defence comes from layering:
  *       - CORS allowlist on the backend contains ONLY your specific
- *         chrome-extension://<id>, so non-extension browser contexts cannot
- *         make the request at all.
- *       - The Google service account has readonly Sheets scope and can only
- *         see sheets explicitly shared with its `client_email`.
+ *         chrome-extension://<id>, so non-extension browser contexts
+ *         cannot make the request at all.
+ *       - The Google OAuth scope is spreadsheets.readonly.
  *       - The backend caps responses at 5000 rows and 30 req/min/IP.
- *     Together these keep the blast radius of a leaked key small.
- *  3. Rotate the key (in both `config.js` AND `backend/.env`) if you suspect
- *     abuse. There is no per-user key — one key ships to every user.
+ *     Together these keep the blast radius small.
+ *  4. Rotate the API key (in both `config.js` AND `backend/.env`) if
+ *     you suspect abuse.
  */
 window.SHEETPULSE_CONFIG = {
   // 32-byte hex. Replace with the same value as backend/.env.

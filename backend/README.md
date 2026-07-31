@@ -49,19 +49,26 @@ https://render.com -> sign up -> connect your GitHub account.
 
 ### Post-deploy: wire up the extension
 
-1. Load the unpacked extension in Chrome (`chrome://extensions`,
+1. In the Google Cloud Console, create an **OAuth 2.0 Client ID**
+   of type **Chrome App**. Set the Application ID to your
+   extension's 32-character ID (visible at `chrome://extensions`
+   with Developer mode on).
+2. In the extension's `manifest.json`, replace
+   `YOUR_OAUTH_CLIENT_ID.apps.googleusercontent.com` with the
+   client ID from step 1.
+3. Load the unpacked extension in Chrome (`chrome://extensions`,
    Developer mode on).
-2. Copy the 32-letter extension id. Open Render -> your service ->
+4. Copy the 32-letter extension id. Open Render -> your service ->
    **Environment** -> edit `ALLOWED_ORIGINS` -> set it to
    `chrome-extension://<your-id-here>` -> Save (triggers a redeploy).
-3. In the extension's `config.js` (the file in the repo root that
+5. In the extension's `config.js` (the file in the repo root that
    is git-ignored):
-   - Set `API_KEY` to the value Render generated in step 4 above.
+   - Set `API_KEY` to the value Render generated.
    - Set `API_BASE` to your Render URL.
-4. In `manifest.json`, replace `https://YOUR_BACKEND_DOMAIN_HERE/*`
+6. In `manifest.json`, replace `https://YOUR_BACKEND_DOMAIN_HERE/*`
    in `host_permissions` with your Render URL, e.g.
    `https://sheetpulse-backend.onrender.com/*`.
-5. Reload the extension (`chrome://extensions` -> refresh icon on
+7. Reload the extension (`chrome://extensions` -> refresh icon on
    the SheetPulse card).
 
 ### Free vs paid plan
@@ -89,13 +96,16 @@ day-to-day. Switch via Render -> your service -> **Plan**.
 
 ### `POST /api/analyze`
 
-Reads the first sheet of a Google Sheets document via a service
-account and returns a small summary.
+Reads the first sheet of a Google Sheets document and returns a
+summary.
 
 **Headers**
 
 - `Content-Type: application/json`
 - `X-API-Key: <API_KEY from .env>`
+- `Authorization: Bearer <google_oauth_token>` (optional — uses the
+  user's Google account to read the sheet; falls back to the SA if
+  omitted)
 
 **Body**
 
@@ -134,12 +144,28 @@ The analyzer assumes an 8-column sales-tracker layout:
 include taxes, discounts, shipping). Mismatches surface as a warning
 string inside `notes[]`.
 
+## Authentication
+
+SheetPulse uses **Google OAuth** as the primary authentication path.
+The user clicks **Analyze**, Google shows a consent screen asking
+for read-only sheet access, and from then on every sheet the user
+opens can be analyzed instantly — no sharing with a service account
+required.
+
+The backend still keeps a service account as a **fallback** for
+users who decline OAuth or run older extension versions. The SA
+scope is `spreadsheets.readonly`.
+
 Errors (400 / 401 / 429 / 500) all return `{ "error": "<message>" }`.
 Stack traces and upstream internals are never leaked.
 
 ### `GET /healthz`
 
 Returns `{ "ok": true }` for uptime monitoring. No auth required.
+
+### `GET /api/setup-info`
+
+Returns the canonical schema columns. No auth required.
 
 ## Configuration
 
@@ -156,18 +182,30 @@ Paste that 64-character hex string into **both**:
 1. `backend/.env` -> `API_KEY=...`
 2. the extension's `config.js` -> `window.SHEETPULSE_CONFIG.API_KEY`
 
-### Service-account setup
+### Service-account setup (fallback only)
+
+With OAuth the SA is only a fallback. If you still want it:
 
 1. Google Cloud Console -> IAM & Admin -> Service Accounts -> Create.
 2. Generate a JSON key and download it.
 3. From the JSON, paste `client_email` into `GOOGLE_CLIENT_EMAIL` and
-   `private_key` into `GOOGLE_PRIVATE_KEY` in `.env`. Either form
-   (`\n` escapes or real newlines) works for the key.
+   `private_key` into `GOOGLE_PRIVATE_KEY` in `.env`.
 4. Share each Google Sheet you want to analyse with that
    `client_email` as **Viewer**.
 
-The SA only has `spreadsheets.readonly` scope - even a full backend
-compromise cannot write to any sheet.
+### OAuth setup
+
+1. Google Cloud Console -> APIs & Services -> Credentials -> Create
+   Credentials -> OAuth client ID.
+2. Application type: **Chrome App**.
+3. Paste your extension's 32-character ID.
+4. Copy the client ID and paste it into `manifest.json` under
+   `oauth2.client_id`.
+5. Configure the OAuth consent screen (scopes: …/auth/spreadsheets.readonly).
+
+No service-account sharing is needed when the user authenticates
+with OAuth — they just click **Analyze** and Google asks permission
+once.
 
 ### CORS origin
 
@@ -185,11 +223,13 @@ before shipping.
 
 | Layer | Where |
 |---|---|
+| Google OAuth (user-scoped) | Extension `chrome.identity` |
 | CORS allowlist (extension-only) | `middleware/cors.js` |
 | X-API-Key (constant-time) | `middleware/auth.js` |
 | Rate limit (default 30/min/IP) | `middleware/rateLimit.js` |
 | Row cap (default 5000) | `services/googleSheets.js` |
 | Centralised error handling | `middleware/errorHandler.js` |
+| SA readonly scope (fallback) | `services/googleSheets.js` |
 
 ## Rotation
 
