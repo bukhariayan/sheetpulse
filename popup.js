@@ -107,6 +107,23 @@
     return '$' + n.toFixed(2);
   }
 
+  // Round `n` up to the next "nice" axis max so the y-axis lands on a
+  // round milestone (..., 200, 500, 1000, 2000, 5000, ...) rather
+  // than e.g. $1.87k which forces the tallest bar to look 87% filled.
+  // Matches the snap-to-1/2/5/10 pattern that human eyes expect on a
+  // chart axis.
+  function niceCeiling(n) {
+    if (!n || !Number.isFinite(n) || n <= 0) return 10;
+    var power = Math.pow(10, Math.floor(Math.log10(n)));
+    var fraction = n / power;
+    var mult;
+    if (fraction <= 1)      mult = 1;
+    else if (fraction <= 2) mult = 2;
+    else if (fraction <= 5) mult = 5;
+    else                    mult = 10;
+    return power * mult;
+  }
+
   // ---- card sections -------------------------------------------------------
 
   function renderSheetCard(body) {
@@ -230,6 +247,153 @@
     return renderBarCard('Revenue by Segment', normalised);
   }
 
+  // Sales Over Time as an SVG area chart. With up to 30 daily bars
+  // packed into the popup's 360px chart area, an area+line chart
+  // reads better than vertical bars (no anti-alias muddiness on
+  // ~8px-wide columns). Pure SVG - no Chart.js dependency - so the
+  // extension bundle stays tiny.
+  function renderSalesChartCard(items) {
+    if (!Array.isArray(items) || items.length === 0) return '';
+    var n = items.length;
+
+    // Find the data peak so we can highlight it with a dot.
+    var maxRev = 0;
+    var peakIdx = 0;
+    for (var i = 0; i < n; i++) {
+      if (items[i].revenue > maxRev) {
+        maxRev = items[i].revenue;
+        peakIdx = i;
+      }
+    }
+    // Bail out when the chart would render as a flat line at the
+    // bottom (every row's revenue failed to parse, or every revenue
+    // is genuinely zero) - niceCeiling(0) returns 10 as a sentinel
+    // and a flat-line chart with "peak $0.00 on " is misleading.
+    // Also bail out on a single data point - the area path would
+    // collapse to a zero-width triangle that adds no insight.
+    if (maxRev <= 0 || n < 2) return '';
+
+    // Snap y-axis to a round milestone so the chart tops out cleanly
+    // instead of e.g. clipping at 87% of the frame.
+    var yMax = niceCeiling(maxRev);
+
+    // Fixed viewBox 360 × 130. Padding: 40 left for $ labels, 22
+    // bottom for date labels, 14 top, 12 right.
+    var VW = 360, VH = 130;
+    var padL = 40, padR = 12, padT = 14, padB = 22;
+    var chartW = VW - padL - padR;
+    var chartH = VH - padT - padB;
+
+    // For a single data point, centre it horizontally; otherwise
+    // distribute points evenly.
+    var stepX = n > 1 ? chartW / (n - 1) : 0;
+    var points = [];
+    for (var j = 0; j < n; j++) {
+      var px = n > 1 ? (padL + stepX * j) : (padL + chartW / 2);
+      var py = padT + chartH - (items[j].revenue / yMax) * chartH;
+      points.push({ x: px, y: py });
+    }
+
+    function fnum(v) { return v.toFixed(1); }
+
+    // Build the polyline path. Rounded so the SVG reads clean at any
+    // rendered size.
+    var pathLine = 'M' + fnum(points[0].x) + ',' + fnum(points[0].y);
+    for (var k = 1; k < n; k++) {
+      pathLine += 'L' + fnum(points[k].x) + ',' + fnum(points[k].y);
+    }
+    var baselineY = padT + chartH;
+    var pathArea = pathLine +
+      'L' + fnum(points[n - 1].x) + ',' + fnum(baselineY) +
+      'L' + fnum(points[0].x) + ',' + fnum(baselineY) + 'Z';
+
+    function fmtDate(s) {
+      if (!s) return '';
+      var parts = s.split('-');
+      if (parts.length !== 3) return s;
+      var months = ['Jan','Feb','Mar','Apr','May','Jun',
+                    'Jul','Aug','Sep','Oct','Nov','Dec'];
+      var m = parseInt(parts[1], 10) - 1;
+      if (m < 0 || m > 11) return parts[1] + '/' + parts[2];
+      return months[m] + ' ' + parseInt(parts[2], 10);
+    }
+
+    var firstIdx = 0;
+    var midIdx   = Math.floor((n - 1) / 2);
+    var lastIdx  = n - 1;
+
+    var GRADIENT_ID = 'sp-sales-area';
+    var svg =
+      '<svg class="chart-svg" viewBox="0 0 ' + VW + ' ' + VH + '"' +
+      ' preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="' + GRADIENT_ID + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="var(--accent)" stop-opacity="0.32"/>' +
+          '<stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>' +
+        '</linearGradient>' +
+      '</defs>';
+
+    // Three horizontal grid lines (top, mid, baseline). The baseline
+    // gets a slightly stronger stroke so it reads as the x-axis.
+    svg += '<line class="chart-grid" x1="' + padL + '" x2="' + (VW - padR) +
+           '" y1="' + padT + '" y2="' + padT + '"/>';
+    svg += '<line class="chart-grid" x1="' + padL + '" x2="' + (VW - padR) +
+           '" y1="' + fnum(padT + chartH / 2) + '" y2="' + fnum(padT + chartH / 2) + '"/>';
+    svg += '<line class="chart-grid chart-x-axis" x1="' + padL + '" x2="' + (VW - padR) +
+           '" y1="' + fnum(baselineY) + '" y2="' + fnum(baselineY) + '"/>';
+
+    // Y-axis labels: $yMax at top, $yMax/2 mid, $0 baseline.
+    svg += '<text class="chart-axis-y" x="' + (padL - 6) + '" y="' + (padT + 3) +
+           '" text-anchor="end">' + escapeHtml(formatMoney(yMax)) + '</text>';
+    svg += '<text class="chart-axis-y" x="' + (padL - 6) + '" y="' + fnum(padT + chartH / 2 + 3) +
+           '" text-anchor="end">' + escapeHtml(formatMoney(yMax / 2)) + '</text>';
+    svg += '<text class="chart-axis-y" x="' + (padL - 6) + '" y="' + (baselineY + 3) +
+           '" text-anchor="end">$0</text>';
+
+    // Area fill + line on top.
+    svg += '<path class="chart-area" d="' + pathArea + '" fill="url(#' + GRADIENT_ID + ')"/>';
+    svg += '<path class="chart-line" d="' + pathLine + '"/>';
+
+    // Highlight the peak day with a slightly larger dot.
+    svg += '<circle class="chart-dot chart-dot-peak" cx="' + fnum(points[peakIdx].x) +
+           '" cy="' + fnum(points[peakIdx].y) + '" r="3.5"/>';
+
+    // Three date markers along the x-axis (start / middle / end). The
+    // middle one is hidden if it would collide with the endpoints in
+    // a small dataset.
+    svg += '<text class="chart-axis-x" x="' + fnum(points[firstIdx].x) +
+           '" y="' + (VH - 6) + '" text-anchor="start">' +
+           escapeHtml(fmtDate(items[firstIdx].date)) + '</text>';
+    if (midIdx !== firstIdx && midIdx !== lastIdx) {
+      svg += '<text class="chart-axis-x" x="' + fnum(points[midIdx].x) +
+             '" y="' + (VH - 6) + '" text-anchor="middle">' +
+             escapeHtml(fmtDate(items[midIdx].date)) + '</text>';
+    }
+    svg += '<text class="chart-axis-x" x="' + fnum(points[lastIdx].x) +
+           '" y="' + (VH - 6) + '" text-anchor="end">' +
+           escapeHtml(fmtDate(items[lastIdx].date)) + '</text>';
+
+    svg += '</svg>';
+
+    // Caption. Don't say "last" - byDate now spans however many
+    // distinct dates exist in the user's data (up to the MAX_DATE_ROWS
+    // cap), not necessarily the most recent N calendar days.
+    var caption = n + (n === 1 ? ' day' : ' days') +
+      ' \u00B7 peak ' + formatMoney(items[peakIdx].revenue) +
+      ' on ' + fmtDate(items[peakIdx].date);
+
+    var html =
+      '<div class="card chart-card">' +
+        '<div class="card-header">' +
+          '<div class="card-title"><span class="label">Sales Over Time</span></div>' +
+          '<span class="card-count">' + n + (n === 1 ? ' day' : ' days') + '</span>' +
+        '</div>' +
+        svg +
+        '<div class="chart-caption">' + escapeHtml(caption) + '</div>' +
+      '</div>';
+    return html;
+  }
+
   function renderRecentCard(items) {
     var html = '<div class="card"><div class="card-header">';
     html += '<div class="card-title"><span class="label">Recent Activity</span></div>';
@@ -268,11 +432,12 @@
   // sections produced data. We then distinguish three failure modes
   // so the user gets a real diagnostic instead of a misleading
   // static hint:
-  //   1. Stale backend - the response is missing byCategory /
-  //      bySegment / recent entirely, which means the deployed /
-  //      local backend is still running the pre-rewrite heuristic
-  //      analyzer (totals came back empty because its keyword lists
-  //      didn't match the new column names).
+  //   1. Stale backend - the response is missing byProduct /
+  //      byCategory / bySegment / byDate / recent entirely, which
+  //      means the deployed / local backend is still running the
+  //      pre-rewrite analyzer. (totals may still come back empty
+  //      because the older analyzer's keyword lists didn't match
+  //      the new column names.)
   //   2. Sheet has no rows - the analyzer reached the early-return
   //      path and pushed 'empty sheet (no rows)'.
   //   3. Schema mismatch - REQUIRED column missing. The note names
@@ -280,25 +445,29 @@
   //   4. Fallback - no notes but somehow still empty. Show the
   //      canonical column-position hint.
   function renderEmptyState(body) {
-    var hasTop = Array.isArray(body.topByStock) && body.topByStock.length > 0;
-    var hasCats = Array.isArray(body.byCategory) && body.byCategory.length > 0;
-    var hasSegs = Array.isArray(body.bySegment) && body.bySegment.length > 0;
-    var hasTotals = !!body.totals && Object.keys(body.totals).length > 0;
-    if (hasTop || hasCats || hasSegs || hasTotals) return '';
+    var hasTop     = Array.isArray(body.topByStock) && body.topByStock.length > 0;
+    var hasProduct = Array.isArray(body.byProduct) && body.byProduct.length > 0;
+    var hasDate    = Array.isArray(body.byDate)    && body.byDate.length > 0;
+    var hasCats    = Array.isArray(body.byCategory) && body.byCategory.length > 0;
+    var hasSegs    = Array.isArray(body.bySegment)  && body.bySegment.length > 0;
+    var hasTotals  = !!body.totals && Object.keys(body.totals).length > 0;
+    if (hasTop || hasProduct || hasDate || hasCats || hasSegs || hasTotals) return '';
 
     var isStaleBackend =
+      body.byProduct === undefined ||
       body.byCategory === undefined ||
-      body.bySegment === undefined ||
-      body.recent === undefined;
+      body.bySegment  === undefined ||
+      body.byDate     === undefined ||
+      body.recent     === undefined;
 
     var mainText, detail;
     if (isStaleBackend) {
       mainText = 'Backend is running an older analyzer build.';
       detail =
         'The popup is up to date, but this response is missing the v2 ' +
-        'insights (byCategory / bySegment / recent). Push your repo to ' +
-        'Render or restart npm start in the backend/ folder, then ' +
-        'reload this extension.';
+        'insights (byProduct / byCategory / bySegment / byDate / ' +
+        'recent). Push your repo to Render or restart npm start in ' +
+        'the backend/ folder, then reload this extension.';
     } else if (Array.isArray(body.notes) && body.notes.length) {
       mainText = 'Analyzer ran but produced no insights.';
       detail = body.notes.join(' \u2022 ');
@@ -322,21 +491,30 @@
     var container = $('results-container');
     if (!container) return;
     // Card order is the "money-first read" for the demo video:
-    // headline revenue number, then the ranked insights that explain
-    // it, then detail rows (top orders, recency), then diagnostics.
+    // headline revenue number, then the trend chart (big picture),
+    // then the ranked insights that explain the trend (top
+    // products), the supporting breakdowns (category / segment),
+    // then recency. The order-level "Top by Revenue" list is
+    // dropped because the new Top Products chart aggregates more
+    // usefully for at-a-glance reading; order-level rows remain
+    // available in the analyzer payload (`topByStock`) for any
+    // future caller that wants them.
     var sections = '';
     sections += renderSheetCard(body);
     if (body.totals && Object.keys(body.totals).length > 0) {
       sections += renderTotalsCard(body.totals);
+    }
+    if (Array.isArray(body.byDate) && body.byDate.length > 0) {
+      sections += renderSalesChartCard(body.byDate);
+    }
+    if (Array.isArray(body.byProduct) && body.byProduct.length > 0) {
+      sections += renderBarCard('Top Products by Revenue', body.byProduct);
     }
     if (Array.isArray(body.byCategory) && body.byCategory.length > 0) {
       sections += renderCategoryCard(body.byCategory);
     }
     if (Array.isArray(body.bySegment) && body.bySegment.length > 0) {
       sections += renderSegmentCard(body.bySegment);
-    }
-    if (Array.isArray(body.topByStock) && body.topByStock.length > 0) {
-      sections += renderTopRevenueCard(body.topByStock);
     }
     if (Array.isArray(body.recent) && body.recent.length > 0) {
       sections += renderRecentCard(body.recent);
@@ -358,7 +536,7 @@
 
   // ---- network -------------------------------------------------------------
 
-  function analyze(spreadsheetId, cfg) {
+  function analyze(spreadsheetId, cfg, oauthToken) {
     var url = cfg.API_BASE.replace(/\/+$/, '') + '/api/analyze';
     var controller = (typeof AbortController !== 'undefined')
       ? new AbortController()
@@ -367,12 +545,16 @@
     if (controller) {
       timer = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
     }
+    var headers = {
+      'Content-Type': 'application/json',
+      'X-API-Key': cfg.API_KEY
+    };
+    if (oauthToken) {
+      headers['Authorization'] = 'Bearer ' + oauthToken;
+    }
     return fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-API-Key': cfg.API_KEY
-      },
+      headers: headers,
       body: JSON.stringify({ spreadsheetId: spreadsheetId }),
       signal: controller ? controller.signal : undefined
     }).then(function (resp) {
@@ -396,7 +578,60 @@
     });
   }
 
-  // ---- click handler -------------------------------------------------------
+  // ---- OAuth-aware click handler ------------------------------------------
+
+  /**
+   * Perform the actual analysis once we have a spreadsheet id and an
+   * OAuth token (or null if the user declined / OAuth is unavailable).
+   * Extracted so the getAuthToken callback nesting stays readable.
+   */
+  function performAnalysis(id, cfg, oauthToken, analyzeBtn) {
+    analyzeBtn.disabled = true;
+    setStatusDot('live');
+    hideStatusPill();
+    clearResults();
+    showSkeleton(true);
+    setStatusPill('Reading "' + id.slice(0, 12) + '..."');
+
+    analyze(id, cfg, oauthToken)
+      .then(function (res) {
+        showSkeleton(false);
+        if (res.ok) {
+          renderResults(res.body || {});
+          // Publish the analyzed body so add-on scripts
+          // (popup/features.js) can react - the Getting Started
+          // card is hidden after the first successful analyze.
+          try {
+            document.dispatchEvent(new CustomEvent('sheetpulse:analyzed', {
+              detail: { body: res.body || {}, spreadsheetId: id }
+            }));
+          } catch (_) { /* CustomEvent unavailable */ }
+          window.__sheetpulseLastBody = res.body || {};
+          window.__sheetpulseLastSpreadsheetId = id;
+          setStatusPill(
+            (res.body && res.body.summary) ? res.body.summary : 'Loaded.',
+            'ok'
+          );
+          setStatusDot('idle');
+        } else {
+          var msg = (res.body && res.body.error) || ('HTTP ' + res.status);
+          setStatusPill('Error: ' + msg, 'error');
+          setStatusDot('error');
+        }
+      })
+      .catch(function (err) {
+        showSkeleton(false);
+        if (err && err.isTimeout) {
+          setStatusPill(err.message, 'error');
+        } else {
+          setStatusPill('Network error: ' + (err && err.message || 'unknown'), 'error');
+        }
+        setStatusDot('error');
+      })
+      .then(function () {
+        analyzeBtn.disabled = false;
+      });
+  }
 
   var btn = $('analyze-btn');
   if (btn) {
@@ -414,12 +649,6 @@
         return;
       }
 
-      btn.disabled = true;
-      setStatusDot('live');
-      hideStatusPill();
-      clearResults();
-      showSkeleton(true);
-
       chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
         var tab = tabs && tabs[0];
         var tabUrl = tab && tab.url;
@@ -427,43 +656,35 @@
 
         if (!id) {
           btn.disabled = false;
-          showSkeleton(false);
-          hideStatusPill();
           setStatusPill('Open a Google Sheets tab first, then click again.', 'error');
           setStatusDot('error');
           return;
         }
 
-        setStatusPill('Reading "' + id.slice(0, 12) + '..."');
-
-        analyze(id, cfg)
-          .then(function (res) {
-            showSkeleton(false);
-            if (res.ok) {
-              renderResults(res.body || {});
-              setStatusPill(
-                (res.body && res.body.summary) ? res.body.summary : 'Loaded.',
-                'ok'
-              );
-              setStatusDot('idle');
-            } else {
-              var msg = (res.body && res.body.error) || ('HTTP ' + res.status);
-              setStatusPill('Error: ' + msg, 'error');
-              setStatusDot('error');
-            }
-          })
-          .catch(function (err) {
-            showSkeleton(false);
-            if (err && err.isTimeout) {
-              setStatusPill(err.message, 'error');
-            } else {
-              setStatusPill('Network error: ' + (err && err.message || 'unknown'), 'error');
-            }
-            setStatusDot('error');
-          })
-          .then(function () {
-            btn.disabled = false;
-          });
+        // Get an OAuth token for the user's Google account.
+        // First try the cached token (no prompt). If there isn't
+        // one, trigger the interactive consent flow — the popup
+        // may close during this, but on the next open + click the
+        // cached token will be used instantly.
+        chrome.identity.getAuthToken({ interactive: false }, function (token) {
+          if (chrome.runtime.lastError || !token) {
+            // No cached token — prompt the user. The popup may close
+            // when Google's consent dialog opens; on the next open
+            // the token will be cached and getAuthToken (non-
+            // interactive) will return it instantly.
+            chrome.identity.getAuthToken({ interactive: true }, function (token) {
+              if (chrome.runtime.lastError || !token) {
+                // OAuth declined or unavailable. Fall back to the
+                // service-account path (the backend will use its SA).
+                performAnalysis(id, cfg, null, btn);
+              } else {
+                performAnalysis(id, cfg, token, btn);
+              }
+            });
+          } else {
+            performAnalysis(id, cfg, token, btn);
+          }
+        });
       });
     });
   }

@@ -3,12 +3,15 @@
 const { google } = require('googleapis');
 const config = require('../config');
 
-// Single JWT client reused across requests. `spreadsheets.readonly` is
-// the only scope - even a total backend compromise cannot write.
+// Sheets API scope. read-only is sufficient for the analyzer.
+// (The color-code feature that required full `spreadsheets` scope
+// was removed in v1.1 when we switched to user OAuth for reads.)
+const SCOPES = ['https://www.googleapis.com/auth/spreadsheets.readonly'];
+
 const auth = new google.auth.JWT({
   email: config.GOOGLE_CLIENT_EMAIL,
   key: config.GOOGLE_PRIVATE_KEY,
-  scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
+  scopes: SCOPES,
 });
 const sheets = google.sheets({ version: 'v4', auth });
 
@@ -28,13 +31,13 @@ function trimEmptyRows(rows) {
 // make the response enormous. 52 = A..Z + AA..AZ.
 const MAX_COLUMNS = 52;
 
-// Pulls the first sheet's metadata + bounded values, split into a
-// (headers, rows) rectangular shape so downstream consumers
-// (services/analyze.js) can rely on a stable contract without
-// having to know about Google Sheets' variable-width quirks.
-async function fetchSheet(spreadsheetId, { maxRows }) {
+// ----------------------------------------------------------------------------
+// Private: shared fetch logic (used by both SA and OAuth paths).
+// ----------------------------------------------------------------------------
+
+async function _fetchSheetWithClient(sheetsClient, spreadsheetId, maxRows) {
   // 1. Metadata: title + first sheet name.
-  const meta = await sheets.spreadsheets.get({
+  const meta = await sheetsClient.spreadsheets.get({
     spreadsheetId,
     includeGridData: false,
   });
@@ -46,10 +49,9 @@ async function fetchSheet(spreadsheetId, { maxRows }) {
       meta.data.sheets[0].properties.title) ||
     'Sheet1';
 
-  // 2. Values: bounded by the row cap. The sheets API ignores columns
-  //    beyond the last filled column, so reading A..Z is safe.
+  // 2. Values: bounded by the row cap.
   const range = `${firstSheet}!A1:Z${maxRows}`;
-  const valuesResp = await sheets.spreadsheets.values.get({
+  const valuesResp = await sheetsClient.spreadsheets.values.get({
     spreadsheetId,
     range,
   });
@@ -70,10 +72,7 @@ async function fetchSheet(spreadsheetId, { maxRows }) {
     };
   }
 
-  // First non-empty row is the header. Trim each cell; missing cells
-  // become ''. Cap the loop at MAX_COLUMNS so `headers.length` stays
-  // in lockstep with `columnCount` (and therefore with dataRows width)
-  // even when the source sheet has stray data past column AZ.
+  // First non-empty row is the header.
   const rawHeaderRow = trimmed[0] || [];
   const headers = [];
   const headerLimit = rawHeaderRow.length > MAX_COLUMNS ? MAX_COLUMNS : rawHeaderRow.length;
@@ -83,9 +82,7 @@ async function fetchSheet(spreadsheetId, { maxRows }) {
   }
   const columnCount = headers.length;
 
-  // Data rows start at index 1. Coerce every cell to a string so
-  // numeric-ish cells don't accidentally become Number. Pad/trim to
-  // columnCount so every downstream consumer sees a rectangular shape.
+  // Data rows start at index 1.
   const dataRows = [];
   for (let r = 1; r < trimmed.length; r++) {
     const raw = trimmed[r] || [];
@@ -99,9 +96,7 @@ async function fetchSheet(spreadsheetId, { maxRows }) {
 
   return {
     title: title || null,
-    // Preserve the existing semantics: rowCount is ALL non-empty rows
-    // (header + data). The analyzer's `headers` + `rows` splits the
-    // two, so this remains a backward-compatible contract.
+    // rowCount = header + data rows (backward-compatible contract).
     rowCount: trimmed.length,
     columnCount: columnCount,
     headers: headers,
@@ -110,4 +105,37 @@ async function fetchSheet(spreadsheetId, { maxRows }) {
   };
 }
 
-module.exports = { fetchSheet };
+// Pulls the first sheet's metadata + bounded values, split into a
+// (headers, rows) rectangular shape so downstream consumers
+// (services/analyze.js) can rely on a stable contract without
+// having to know about Google Sheets' variable-width quirks.
+async function fetchSheet(spreadsheetId, { maxRows }) {
+  return _fetchSheetWithClient(sheets, spreadsheetId, maxRows);
+}
+
+// ----------------------------------------------------------------------------
+// OAuth-backed fetch (user's own token, not the service account).
+// ----------------------------------------------------------------------------
+
+/**
+ * Same contract as fetchSheet(), but uses the user's Google OAuth
+ * access token instead of the service-account JWT. This means the
+ * user does NOT need to share their sheet with a service-account
+ * email — they just grant read-only sheet access through the
+ * Chrome extension's OAuth consent flow.
+ */
+async function fetchSheetWithUserToken(spreadsheetId, accessToken, { maxRows }) {
+  const oauth2Client = new google.auth.OAuth2();
+  oauth2Client.setCredentials({ access_token: accessToken });
+  const userSheets = google.sheets({ version: 'v4', auth: oauth2Client });
+  return _fetchSheetWithClient(userSheets, spreadsheetId, maxRows);
+}
+
+// ----------------------------------------------------------------------------
+// Exports
+// ----------------------------------------------------------------------------
+
+module.exports = {
+  fetchSheet,
+  fetchSheetWithUserToken,
+};
